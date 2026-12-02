@@ -1140,7 +1140,6 @@ name = "demo"
 version = "0.1.0"
 dependencies = [
  "log",
- "rust-glass-host",
  "tauri",
  "tauri-build",
  "tauri-plugin-rust-glass",
@@ -4983,6 +4982,7 @@ name = "tauri-plugin-rust-glass"
 version = "0.1.0"
 dependencies = [
  "log",
+ "rust-glass-host",
  "rust-glass-ipc",
  "serde",
  "serde_json",

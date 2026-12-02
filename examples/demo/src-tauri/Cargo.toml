@@ -17,7 +17,6 @@ path = "src/bin/rust-glass-host.rs"
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-rust-glass = { path = "../../.." }
-rust-glass-host = { path = "../../../crates/rust-glass-host" }
 log = "0.4"
 
 [build-dependencies]

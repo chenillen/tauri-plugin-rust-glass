@@ -7,6 +7,12 @@ mod commands;
 mod process;
 mod resolve;
 
+/// The host-binary library, re-exported so consumers need only this one
+/// dependency. Your `src-tauri/src/bin/rust-glass-host.rs` uses
+/// `tauri_plugin_rust_glass::host::{Host, Scene, rust_glass, serde_json}`.
+/// (Also published standalone as `rust-glass-host` for split-workspace layouts.)
+pub use rust_glass_host as host;
+
 use std::path::PathBuf;
 
 use tauri::{Manager, Runtime};

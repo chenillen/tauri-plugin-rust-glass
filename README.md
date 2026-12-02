@@ -41,12 +41,13 @@ In your `src-tauri/Cargo.toml`:
 ```toml
 [dependencies]
 tauri-plugin-rust-glass = "0.1"
-rust-glass-host = "0.1"   # host binary target; re-exports rust-glass + serde_json
 ```
 
-You do **not** need separate `rust-glass` or `serde_json` entries: `rust-glass-host`
-re-exports both (`rust_glass_host::rust_glass`, `rust_glass_host::serde_json`), which also
-guarantees your scenes use the exact crate instances the host library expects.
+One dependency is enough: the plugin re-exports the host library as
+`tauri_plugin_rust_glass::host`, which in turn re-exports `rust_glass` and `serde_json` —
+so your scenes always use the exact crate instances the host library expects, with no
+version alignment to manage. (The host library is also published standalone as
+`rust-glass-host` if you prefer a split-workspace layout.)
 
 ### 2. Write your scenes — `src-tauri/src/bin/rust-glass-host.rs`
 
@@ -55,8 +56,8 @@ host integration: `message()` receives JSON from the Tauri app, `tx.emit()` send
 events back.
 
 ```rust
-use rust_glass_host::rust_glass::prelude::*;
-use rust_glass_host::{rust_glass, serde_json, Host, Scene};
+use tauri_plugin_rust_glass::host::rust_glass::prelude::*;
+use tauri_plugin_rust_glass::host::{rust_glass, serde_json, Host, Scene};
 
 struct Settings {
     tx: rust_glass_host::SceneTx,

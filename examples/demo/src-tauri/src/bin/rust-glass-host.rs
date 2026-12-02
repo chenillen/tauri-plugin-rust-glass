@@ -2,8 +2,8 @@
 //! rust-glass API. Compiled next to the demo app in dev, bundled as a
 //! sidecar in release builds.
 
-use rust_glass_host::rust_glass::prelude::*;
-use rust_glass_host::{rust_glass, serde_json, Host, Init, Scene, SceneTx};
+use tauri_plugin_rust_glass::host::rust_glass::prelude::*;
+use tauri_plugin_rust_glass::host::{rust_glass, serde_json, Host, Init, Scene, SceneTx};
 
 // ---------- settings scene ----------
 
