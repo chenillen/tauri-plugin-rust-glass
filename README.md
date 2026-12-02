@@ -218,6 +218,36 @@ Homebrew's cargo/rustc shadow the rustup shims on `PATH`:
 `~/.rustup/toolchains/stable-aarch64-apple-darwin/bin/cargo` with `RUSTC` pointing at the
 matching rustc.
 
+## Releasing (for maintainers)
+
+Releases are automated: pushing a version tag publishes all three crates to
+crates.io via `.github/workflows/release.yml` using
+[trusted publishing](https://crates.io/docs/trusted-publishing) — no API tokens
+stored anywhere.
+
+```bash
+# 1. bump `version` to X.Y.Z in all three manifests:
+#    Cargo.toml, crates/rust-glass-ipc/Cargo.toml, crates/rust-glass-host/Cargo.toml
+# 2. commit, then:
+git tag vX.Y.Z
+git push origin vX.Y.Z   # the workflow verifies versions match, tests, publishes
+```
+
+The workflow publishes in dependency order (`rust-glass-ipc` → `rust-glass-host` →
+`tauri-plugin-rust-glass`) with index-propagation retries, and skips crates already
+published at that version, so re-running a failed tag is safe.
+
+**One-time setup** (because trusted publishing can only be configured for crates
+that already exist):
+
+1. Publish `0.1.0` manually once, in dependency order:
+   `cargo publish -p rust-glass-ipc` → `cargo publish -p rust-glass-host` →
+   `cargo publish -p tauri-plugin-rust-glass` (local `cargo login` token;
+   crates.io also requires a verified email on your account).
+2. On each crate's crates.io page: Settings → Trusted Publishing → Add GitHub publisher:
+   repository owner `chenillen`, repository `tauri-plugin-rust-glass`,
+   workflow filename `release.yml`, environment empty.
+
 ## License
 
 [MIT](LICENSE)
