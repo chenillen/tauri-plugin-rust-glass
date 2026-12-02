@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>rust-glass demo</title>
+    <style>
+      body { font-family: system-ui; margin: 2rem; background: #1e1e28; color: #eee; }
+      button { margin: 0.25rem; padding: 0.5rem 1rem; }
+      input[type="range"] { width: 200px; vertical-align: middle; }
+      #log { background: #111118; border-radius: 8px; padding: 1rem; height: 220px;
+             overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }
+      .row { margin: 0.75rem 0; }
+    </style>
+  </head>
+  <body>
+    <h1>rust-glass in Tauri</h1>
+    <div class="row">
+      <button id="open-settings">Open settings window</button>
+      <button id="open-overlay">Open overlay window</button>
+    </div>
+    <div class="row">
+      <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.5" /></label>
+      <button id="send-volume">Set volume in glass window</button>
+    </div>
+    <div class="row">
+      <button id="hide-settings">Hide settings</button>
+      <button id="show-settings">Show settings</button>
+      <button id="close-settings">Close settings</button>
+    </div>
+    <h2>Events</h2>
+    <div id="log"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
