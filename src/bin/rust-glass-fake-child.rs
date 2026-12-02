@@ -21,6 +21,14 @@ fn main() {
                 if scene == "exit-before-ready" {
                     std::process::exit(1);
                 }
+                if scene == "error-exit" {
+                    let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::error(
+                        "startup exploded",
+                    ));
+                    let _ = out.write_all(l.as_bytes());
+                    let _ = out.flush();
+                    std::process::exit(1);
+                }
                 let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::ready());
                 let _ = out.write_all(l.as_bytes());
                 let _ = out.flush();

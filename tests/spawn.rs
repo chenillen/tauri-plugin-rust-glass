@@ -46,6 +46,30 @@ fn spawn_ready_echo_close() {
 }
 
 #[test]
+fn output_written_before_exit_is_reported_before_exited() {
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_rust-glass-fake-child"));
+    let (tx, rx) = mpsc::channel();
+    let _child = HostChild::spawn(
+        &bin,
+        "ready-exit",
+        serde_json::Value::Null,
+        Box::new(move |ev| {
+            let _ = tx.send(ev);
+        }),
+    )
+    .expect("spawn");
+
+    assert!(
+        matches!(recv(&rx, 5), ChildEvent::Ready),
+        "ready must not lose ordering to process exit"
+    );
+    assert!(
+        matches!(recv(&rx, 5), ChildEvent::Exited { clean: true }),
+        "exit should follow the final protocol output"
+    );
+}
+
+#[test]
 fn eof_when_parent_drops_stdin() {
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_rust-glass-fake-child"));
     let (tx, rx) = mpsc::channel();
@@ -115,6 +139,18 @@ fn exit_before_ready_fails_open_and_leaves_no_window() {
     assert!(
         matches!(result, Err(Error::HostExitedBeforeReady)),
         "expected HostExitedBeforeReady, got {result:?}"
+    );
+    wait_until_no_windows(&app);
+}
+
+#[test]
+fn startup_error_written_before_exit_wins_over_exit_event() {
+    let app = fake_host_app();
+    let result =
+        tauri::async_runtime::block_on(app.glass().open("error-exit", serde_json::Value::Null));
+    assert!(
+        matches!(result, Err(Error::Host(ref message)) if message == "startup exploded"),
+        "expected the host's startup error rather than a bare exit, got {result:?}"
     );
     wait_until_no_windows(&app);
 }

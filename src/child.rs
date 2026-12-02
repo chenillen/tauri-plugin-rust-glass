@@ -104,9 +104,16 @@ impl HostChild {
             }
         });
 
-        // stdout → protocol events.
+        let child = Arc::new(Mutex::new(spawned));
+
+        // stdout → protocol events, then process exit. Handling both in this
+        // thread preserves causal order: output written before the process
+        // died is always emitted before Exited. The exit poll only holds the
+        // child lock briefly — holding it across a blocking wait() would
+        // deadlock kill() and Drop.
         std::thread::spawn({
             let cb = cb.clone();
+            let child = child.clone();
             move || {
                 for line in BufReader::new(stdout).lines() {
                     let Ok(line) = line else { break };
@@ -124,16 +131,7 @@ impl HostChild {
                         Err(e) => log::warn!("ignoring invalid protocol output from host: {e}"),
                     }
                 }
-            }
-        });
 
-        // Process exit → Exited, exactly once. The wait thread polls
-        // try_wait and only holds the child lock for each poll — holding it
-        // across a blocking wait() would deadlock kill() and Drop.
-        let child = Arc::new(Mutex::new(spawned));
-        std::thread::spawn({
-            let child = child.clone();
-            move || {
                 let clean = loop {
                     let poll = child
                         .lock()
