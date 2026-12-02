@@ -11,6 +11,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch: # manual trigger for re-releases and pipeline testing
 
 permissions:
   contents: read
@@ -24,6 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # sha256 repos can't be fetched by raw object id on GitHub — fetch the ref
+          ref: ${{ github.ref }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
