@@ -1,0 +1,3 @@
+[default]
+description = "Allows opening glass windows and sending them messages and visibility commands."
+permissions = ["allow-open", "allow-post", "allow-close", "allow-show", "allow-hide"]
