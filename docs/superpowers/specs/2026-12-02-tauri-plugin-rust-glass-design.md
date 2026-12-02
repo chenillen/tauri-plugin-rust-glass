@@ -228,6 +228,7 @@ Events emitted on the app (JS `listen`):
 - `rust-glass://ready` → `{ id }` (informational; `open` already awaits readiness)
 - `rust-glass://event` → `{ id, name, data }`
 - `rust-glass://closed` → `{ id, clean: boolean }`
+- `rust-glass://error` → `{ id, message }` (protocol errors, scene panics, host-reported errors)
 
 ### Host binary resolution
 
