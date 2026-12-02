@@ -296,10 +296,10 @@ One-time setup:
    be attached to existing packages.
 2. For each crates.io package: Settings → Trusted Publishing → add GitHub publisher for
    this repository, workflow `release.yml`, no environment.
-3. For the npm package: add a trusted publisher for this repository, workflow
-   `release.yml`, no environment.
-4. npm trusted publishing requires a compatible CLI (the workflow uses Node 22 and
-   installs npm 11.5.1 explicitly).
+3. For the npm package: create a granular access token (npmjs.com → Access Tokens →
+   Generate New Token → Granular Access Token) with read/write permission on
+   `tauri-plugin-rust-glass` and "bypass 2FA" enabled, then store it as the
+   `NPM_TOKEN` repository secret (Settings → Secrets and variables → Actions).
 
 ## License
 
