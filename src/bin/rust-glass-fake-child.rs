@@ -1,0 +1,34 @@
+//! A minimal protocol-speaking fake host, for plugin tests. No rust-glass, no GPU.
+//! Reads init, prints ready, echoes every message as an "echo" event,
+//! exits 0 on close or stdin EOF.
+
+use std::io::{BufRead, Write as _};
+
+fn main() {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(msg) = rust_glass_ipc::parse_input(&line) else { continue };
+        match msg {
+            rust_glass_ipc::HostInput::Init { .. } => {
+                let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::ready());
+                let _ = out.write_all(l.as_bytes());
+                let _ = out.flush();
+            }
+            rust_glass_ipc::HostInput::Message { data, .. } => {
+                let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::event("echo", data));
+                let _ = out.write_all(l.as_bytes());
+                let _ = out.flush();
+            }
+            rust_glass_ipc::HostInput::Close { .. } => std::process::exit(0),
+            rust_glass_ipc::HostInput::Show { .. } | rust_glass_ipc::HostInput::Hide { .. } => {}
+        }
+    }
+    // stdin EOF: exit cleanly like a real host.
+    std::process::exit(0);
+}
