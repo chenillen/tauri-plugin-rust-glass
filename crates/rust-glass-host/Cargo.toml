@@ -6,6 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Host binary library for rust-glass windows controlled by tauri-plugin-rust-glass"
+keywords = ["tauri", "gui", "glass", "wgpu", "winit"]
+categories = ["gui"]
 
 [dependencies]
 rust-glass = "0.4"

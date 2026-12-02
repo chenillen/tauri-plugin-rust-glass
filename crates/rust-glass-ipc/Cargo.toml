@@ -6,6 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Protocol types shared by tauri-plugin-rust-glass and rust-glass-host"
+keywords = ["tauri", "gui", "glass", "ipc", "protocol"]
+categories = ["gui"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

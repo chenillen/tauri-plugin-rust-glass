@@ -16,6 +16,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Use rust-glass Liquid Glass UI windows in Tauri 2 apps (macOS, Windows, Linux)"
+keywords = ["tauri", "tauri-plugin", "gui", "glass", "desktop"]
+categories = ["gui"]
+exclude = ["examples/", "docs/", "guest-js/"]
 build = "build.rs"
 links = "tauri-plugin-rust-glass"
 
