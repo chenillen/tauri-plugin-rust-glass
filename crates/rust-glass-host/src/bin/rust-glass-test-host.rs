@@ -11,7 +11,8 @@ impl rust_glass::App for Echo {
     fn update(&mut self, ctx: &mut Context, _info: &FrameInfo) {
         // Minimal visible content so the frame pipeline has something to draw.
         let screen = ctx.screen;
-        ctx.background().fill(screen.expand(64.0), 8.0, Color::INDIGO);
+        ctx.background()
+            .fill(screen.expand(64.0), 8.0, Color::INDIGO);
     }
 }
 
