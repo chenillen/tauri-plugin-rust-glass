@@ -13,12 +13,20 @@ fn main() {
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(msg) = rust_glass_ipc::parse_input(&line) else { continue };
+        let Ok(msg) = rust_glass_ipc::parse_input(&line) else {
+            continue;
+        };
         match msg {
-            rust_glass_ipc::HostInput::Init { .. } => {
+            rust_glass_ipc::HostInput::Init { scene, .. } => {
+                if scene == "exit-before-ready" {
+                    std::process::exit(1);
+                }
                 let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::ready());
                 let _ = out.write_all(l.as_bytes());
                 let _ = out.flush();
+                if scene == "ready-exit" {
+                    std::process::exit(0);
+                }
             }
             rust_glass_ipc::HostInput::Message { data, .. } => {
                 let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::event("echo", data));
