@@ -70,6 +70,27 @@ fn output_written_before_exit_is_reported_before_exited() {
 }
 
 #[test]
+fn exit_is_reported_when_a_descendant_keeps_stdout_open() {
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_rust-glass-fake-child"));
+    let (tx, rx) = mpsc::channel();
+    let _child = HostChild::spawn(
+        &bin,
+        "orphan-exit",
+        serde_json::Value::Null,
+        Box::new(move |ev| {
+            let _ = tx.send(ev);
+        }),
+    )
+    .expect("spawn");
+
+    assert!(matches!(recv(&rx, 5), ChildEvent::Ready));
+    assert!(
+        matches!(recv(&rx, 5), ChildEvent::Exited { clean: true }),
+        "exit must be reported even though a descendant still holds stdout"
+    );
+}
+
+#[test]
 fn eof_when_parent_drops_stdin() {
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_rust-glass-fake-child"));
     let (tx, rx) = mpsc::channel();

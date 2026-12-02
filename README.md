@@ -199,7 +199,9 @@ cp target/release/rust-glass-host "src-tauri/binaries/rust-glass-host-$TRIPLE"
 ```
 
 On Windows the sidecar name is `rust-glass-host-x86_64-pc-windows-msvc.exe`. For cross
-builds, pass `--target <triple>` to cargo and copy from `target/<triple>/release`. The demo's
+builds, set `TRIPLE` to the target triple, pass `--target "$TRIPLE"` to cargo, and copy
+from `target/$TRIPLE/release` to `src-tauri/binaries/rust-glass-host-$TRIPLE` — the
+sidecar name must carry the target triple for Tauri to locate the binary. The demo's
 `examples/demo/scripts/prepare-sidecar.mjs` is a complete implementation.
 
 ## API summary
@@ -264,7 +266,7 @@ cd examples/demo && node scripts/prepare-sidecar.mjs dev && cd ../..
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cd guest-js && npm ci && npm run build
+cd guest-js && npm ci && npm run build && cd ..
 cd examples/demo && npm ci && npm run tauri -- dev
 ```
 

@@ -4,7 +4,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use rust_glass_ipc::{HostInput, HostOutput, parse_output, to_line};
 
@@ -35,6 +36,13 @@ pub enum ChildEvent {
 }
 
 type Callback = Arc<Mutex<Box<dyn Fn(ChildEvent) + Send>>>;
+
+/// Interval between exit-status polls while the child is running.
+const EXIT_POLL: Duration = Duration::from_millis(15);
+/// How long stdout output is still forwarded after the process exited, in
+/// case final protocol lines are still in flight. Bounds the wait when a
+/// descendant inherited the stdout pipe and never closes it.
+const DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 
 fn emit(cb: &Callback, ev: ChildEvent) {
     if let Ok(f) = cb.lock() {
@@ -106,50 +114,76 @@ impl HostChild {
 
         let child = Arc::new(Mutex::new(spawned));
 
-        // stdout → protocol events, then process exit. Handling both in this
-        // thread preserves causal order: output written before the process
-        // died is always emitted before Exited. The exit poll only holds the
-        // child lock briefly — holding it across a blocking wait() would
-        // deadlock kill() and Drop.
+        // stdout → parsed protocol events. The reader only forwards; the
+        // monitor thread below does all emitting, so ordering of output
+        // against Exited is decided in one place.
+        let (out_tx, out_rx) = mpsc::channel::<ChildEvent>();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let ev = match parse_output(&line) {
+                    Ok(HostOutput::Ready { .. }) => ChildEvent::Ready,
+                    Ok(HostOutput::Event { name, data, .. }) => ChildEvent::Event { name, data },
+                    Ok(HostOutput::Error { message, .. }) => ChildEvent::Error { message },
+                    // Malformed or wrong-version output is a protocol
+                    // error, surfaced like a host-reported error.
+                    Err(e) => ChildEvent::Error {
+                        message: format!("invalid protocol output from host: {e}"),
+                    },
+                };
+                if out_tx.send(ev).is_err() {
+                    return;
+                }
+            }
+        });
+
+        // Process exit → Exited. Polling runs independently of stdout EOF,
+        // so a descendant that inherited the pipe cannot stall exit
+        // reporting; output still in flight when the exit is detected gets
+        // a bounded drain so it is emitted before Exited. The poll only
+        // holds the child lock briefly — holding it across a blocking
+        // wait() would deadlock kill() and Drop.
         std::thread::spawn({
-            let cb = cb.clone();
             let child = child.clone();
             move || {
-                for line in BufReader::new(stdout).lines() {
-                    let Ok(line) = line else { break };
-                    if line.trim().is_empty() {
-                        continue;
-                    }
-                    match parse_output(&line) {
-                        Ok(HostOutput::Ready { .. }) => emit(&cb, ChildEvent::Ready),
-                        Ok(HostOutput::Event { name, data, .. }) => {
-                            emit(&cb, ChildEvent::Event { name, data })
-                        }
-                        Ok(HostOutput::Error { message, .. }) => {
-                            emit(&cb, ChildEvent::Error { message })
-                        }
-                        // Malformed or wrong-version output is a protocol
-                        // error, surfaced like a host-reported error.
-                        Err(e) => emit(
-                            &cb,
-                            ChildEvent::Error {
-                                message: format!("invalid protocol output from host: {e}"),
-                            },
-                        ),
-                    }
-                }
-
                 let clean = loop {
+                    while let Ok(ev) = out_rx.try_recv() {
+                        emit(&cb, ev);
+                    }
                     let poll = child
                         .lock()
                         .map_err(|_| ())
                         .and_then(|mut c| c.try_wait().map_err(|_| ()));
                     match poll {
                         Ok(Some(status)) => break status.success(),
-                        Ok(None) => std::thread::sleep(std::time::Duration::from_millis(15)),
+                        Ok(None) => match out_rx.recv_timeout(EXIT_POLL) {
+                            Ok(ev) => emit(&cb, ev),
+                            Err(mpsc::RecvTimeoutError::Timeout) => {}
+                            // stdout reached EOF while the process still runs;
+                            // the channel is dead, so keep polling without
+                            // spinning on it.
+                            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                                std::thread::sleep(EXIT_POLL);
+                            }
+                        },
                         Err(()) => break false,
                     }
                 };
+
+                let deadline = Instant::now() + DRAIN_TIMEOUT;
+                loop {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    match out_rx.recv_timeout(left) {
+                        Ok(ev) => emit(&cb, ev),
+                        Err(_) => break,
+                    }
+                }
                 emit(&cb, ChildEvent::Exited { clean });
             }
         });
