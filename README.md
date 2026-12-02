@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/header.jpg" alt="tauri-plugin-rust-glass — Liquid Glass windows for Tauri 2 apps" width="100%" />
+</p>
+
 # tauri-plugin-rust-glass
 
 Use [rust-glass](https://github.com/MasterKPG/rust-glass) Liquid Glass UI windows in
