@@ -144,26 +144,45 @@ mod tests {
         ctx.end_frame();
     }
 
-    #[test]
-    fn adapter_delivers_messages_before_update() {
-        let (tx, _sink) = SceneTx::for_test();
+    /// An adapter wired to a Recorder with its input sender and output sink.
+    struct Rig {
+        adapter: Adapter,
+        input: mpsc::Sender<Input>,
+        sink: Arc<Mutex<Vec<u8>>>,
+        state: Arc<Mutex<Rec>>,
+    }
+
+    fn rig() -> Rig {
+        let (tx, sink) = SceneTx::for_test();
         let (send, recv) = mpsc::channel();
         let state = Arc::new(Mutex::new(Rec::default()));
         let recorder = Box::new(Recorder {
             state: state.clone(),
         });
         let wake_slot = Arc::new(Mutex::new(None));
-        let mut adapter = Adapter::new(recorder, recv, tx, wake_slot);
+        Rig {
+            adapter: Adapter::new(recorder, recv, tx, wake_slot),
+            input: send,
+            sink,
+            state,
+        }
+    }
 
-        send.send(Input::Msg(HostInput::message(serde_json::json!({"n": 1}))))
+    #[test]
+    fn adapter_delivers_messages_before_update() {
+        let mut rig = rig();
+
+        rig.input
+            .send(Input::Msg(HostInput::message(serde_json::json!({"n": 1}))))
             .unwrap();
-        send.send(Input::Msg(HostInput::message(serde_json::json!({"n": 2}))))
+        rig.input
+            .send(Input::Msg(HostInput::message(serde_json::json!({"n": 2}))))
             .unwrap();
 
         let mut ctx = rust_glass::Context::new();
-        frame(&mut adapter, &mut ctx, 0.0);
+        frame(&mut rig.adapter, &mut ctx, 0.0);
 
-        let state = state.lock().unwrap();
+        let state = rig.state.lock().unwrap();
         assert_eq!(state.messages.len(), 2);
         assert_eq!(state.messages[0]["n"], 1);
         assert_eq!(state.messages[1]["n"], 2);
@@ -172,37 +191,25 @@ mod tests {
 
     #[test]
     fn adapter_sends_ready_once() {
-        let (tx, sink) = SceneTx::for_test();
-        let (_send, recv) = mpsc::channel();
-        let recorder = Box::new(Recorder {
-            state: Arc::new(Mutex::new(Rec::default())),
-        });
-        let wake_slot = Arc::new(Mutex::new(None));
-        let mut adapter = Adapter::new(recorder, recv, tx, wake_slot);
+        let mut rig = rig();
 
         let mut ctx = rust_glass::Context::new();
         for f in 0..2 {
-            frame(&mut adapter, &mut ctx, f as f64 / 60.0);
+            frame(&mut rig.adapter, &mut ctx, f as f64 / 60.0);
         }
-        let text = String::from_utf8(sink.lock().unwrap().clone()).unwrap();
+        let text = String::from_utf8(rig.sink.lock().unwrap().clone()).unwrap();
         assert_eq!(text.matches("\"type\":\"ready\"").count(), 1, "{text}");
     }
 
     #[test]
     fn adapter_close_pushes_host_command_and_sets_quit() {
-        let (tx, _sink) = SceneTx::for_test();
-        let (send, recv) = mpsc::channel();
-        let recorder = Box::new(Recorder {
-            state: Arc::new(Mutex::new(Rec::default())),
-        });
-        let wake_slot = Arc::new(Mutex::new(None));
-        let mut adapter = Adapter::new(recorder, recv, tx, wake_slot);
+        let mut rig = rig();
 
-        send.send(Input::Msg(HostInput::close())).unwrap();
+        rig.input.send(Input::Msg(HostInput::close())).unwrap();
         let mut ctx = rust_glass::Context::new();
-        frame(&mut adapter, &mut ctx, 0.0);
+        frame(&mut rig.adapter, &mut ctx, 0.0);
 
-        assert!(adapter.quit_requested());
+        assert!(rig.adapter.quit_requested());
         assert!(
             ctx.host_commands
                 .iter()

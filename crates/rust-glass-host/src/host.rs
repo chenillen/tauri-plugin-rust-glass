@@ -53,11 +53,6 @@ impl Host {
         self
     }
 
-    /// Names of registered scenes. For tests and diagnostics.
-    pub fn scene_names(&self) -> Vec<String> {
-        self.scenes.keys().cloned().collect()
-    }
-
     /// Consumes the registry and returns the factory for `name`, if present.
     pub(crate) fn into_factory(mut self, name: &str) -> Option<SceneFactory> {
         self.scenes.remove(name)
@@ -70,26 +65,5 @@ impl Host {
         let headless = std::env::args().any(|a| a == "--headless");
         let code = runner::run_inner(self, headless);
         std::process::exit(code);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Dummy;
-    impl rust_glass::App for Dummy {
-        fn update(&mut self, _ctx: &mut rust_glass::Context, _info: &rust_glass::FrameInfo) {}
-    }
-    impl Scene for Dummy {}
-
-    #[test]
-    fn registry_stores_factories() {
-        let host = Host::new()
-            .scene("a", |_init| Dummy)
-            .scene("b", |_init| Dummy);
-        assert!(host.scene_names().contains(&"a".to_string()));
-        assert!(host.scene_names().contains(&"b".to_string()));
-        assert_eq!(host.scene_names().len(), 2);
     }
 }

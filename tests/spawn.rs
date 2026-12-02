@@ -108,6 +108,34 @@ fn kill_reports_unclean_exit() {
     }
 }
 
+#[test]
+fn invalid_output_after_ready_produces_a_protocol_error_event() {
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_rust-glass-fake-child"));
+    let (tx, rx) = mpsc::channel();
+    let mut child = HostChild::spawn(
+        &bin,
+        "ready-then-garbage",
+        serde_json::Value::Null,
+        Box::new(move |ev| {
+            let _ = tx.send(ev);
+        }),
+    )
+    .expect("spawn");
+
+    assert!(matches!(recv(&rx, 5), ChildEvent::Ready));
+    match recv(&rx, 5) {
+        ChildEvent::Error { message } => assert!(
+            message.contains("invalid protocol"),
+            "expected a protocol error, got '{message}'"
+        ),
+        other => panic!("expected protocol error, got {other:?}"),
+    }
+
+    // The error is non-fatal: the child keeps speaking the protocol.
+    child.send(&rust_glass_ipc::HostInput::close()).unwrap();
+    assert!(matches!(recv(&rx, 5), ChildEvent::Exited { clean: true }));
+}
+
 fn fake_host_app() -> tauri::App<tauri::test::MockRuntime> {
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_rust-glass-fake-child"));
     tauri::test::mock_builder()
@@ -118,7 +146,7 @@ fn fake_host_app() -> tauri::App<tauri::test::MockRuntime> {
 
 fn wait_until_no_windows(app: &tauri::App<tauri::test::MockRuntime>) {
     for _ in 0..100 {
-        if app.glass().list().is_empty() {
+        if app.glass().list().expect("registry lock").is_empty() {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -127,6 +155,20 @@ fn wait_until_no_windows(app: &tauri::App<tauri::test::MockRuntime>) {
         "window registry did not become empty: {:?}",
         app.glass().list()
     );
+}
+
+#[test]
+fn wrong_version_output_before_ready_fails_open_deterministically() {
+    let app = fake_host_app();
+    let result = tauri::async_runtime::block_on(
+        app.glass()
+            .open("garbage-before-ready", serde_json::Value::Null),
+    );
+    assert!(
+        matches!(result, Err(Error::Host(ref message)) if message.contains("unsupported protocol version")),
+        "expected a deterministic protocol error, got {result:?}"
+    );
+    wait_until_no_windows(&app);
 }
 
 #[test]

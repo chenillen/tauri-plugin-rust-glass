@@ -15,22 +15,35 @@ use crate::error::{Error, Result};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Per-window bookkeeping. The child is behind an Arc so commands can clone
-/// the handle, release the registry lock, and only then write to the child.
-#[derive(Clone)]
-pub(crate) struct WindowEntry {
-    child: Arc<Mutex<HostChild>>,
-}
-
 /// Shared map of live windows; cloned into each window's event dispatcher so
-/// the entry is removed when the process exits.
-pub(crate) type WindowMap = Arc<Mutex<HashMap<String, WindowEntry>>>;
+/// the entry is removed when the process exits. The child is behind an Arc so
+/// commands can clone the handle, release the registry lock, and only then
+/// write to the child.
+pub(crate) type WindowMap = Arc<Mutex<HashMap<String, Arc<Mutex<HostChild>>>>>;
 
 type StartupTx = oneshot::Sender<Result<()>>;
 
-fn complete_startup(tx: &mut Option<StartupTx>, result: Result<()>) {
-    if let Some(tx) = tx.take() {
-        let _ = tx.send(result);
+/// Lifecycle of one window, driven in order by its dispatcher thread:
+/// Starting → Ready → Exited. `Starting` holds the startup completion
+/// channel, so leaving `Starting` resolves `open()` exactly once. Close and
+/// kill writes bypass the dispatcher, so the spec's "Closing/Exiting" phase
+/// is simply the gap between a written Close and the child's Exited event —
+/// no dispatch decision depends on it.
+enum Phase {
+    Starting(StartupTx),
+    Ready,
+    Exited,
+}
+
+impl Phase {
+    /// Resolves startup if it is still pending; a no-op afterwards.
+    fn complete_startup(&mut self, result: Result<()>) {
+        match std::mem::replace(self, Phase::Ready) {
+            Phase::Starting(tx) => {
+                let _ = tx.send(result);
+            }
+            previous => *self = previous,
+        }
     }
 }
 
@@ -76,13 +89,10 @@ impl<R: Runtime> GlassState<R> {
                 let _ = events_tx.send(ev);
             }),
         )?;
-        let entry = WindowEntry {
-            child: Arc::new(Mutex::new(child)),
-        };
         self.windows
             .lock()
             .map_err(|_| Error::StatePoisoned)?
-            .insert(id.clone(), entry);
+            .insert(id.clone(), Arc::new(Mutex::new(child)));
 
         let (ready_tx, ready_rx) = oneshot::channel::<Result<()>>();
         Self::dispatch_events(
@@ -118,16 +128,35 @@ impl<R: Runtime> GlassState<R> {
         events: Receiver<ChildEvent>,
     ) {
         std::thread::spawn(move || {
-            let mut ready_tx = Some(ready_tx);
+            let mut phase = Phase::Starting(ready_tx);
             for ev in events {
-                let registered = windows.lock().map(|w| w.contains_key(&id)).unwrap_or(false);
+                // Late events from an exited process never touch state.
+                if matches!(phase, Phase::Exited) {
+                    continue;
+                }
+                let registered = match windows.lock() {
+                    Ok(w) => w.contains_key(&id),
+                    Err(_) => {
+                        log::error!(
+                            "window registry lock poisoned; cannot dispatch events for '{id}'"
+                        );
+                        let _ = app.emit(
+                            "rust-glass://error",
+                            serde_json::json!({ "id": id, "message": Error::StatePoisoned.to_string() }),
+                        );
+                        phase.complete_startup(Err(Error::StatePoisoned));
+                        return;
+                    }
+                };
                 if !registered {
                     continue;
                 }
                 match ev {
                     ChildEvent::Ready => {
-                        complete_startup(&mut ready_tx, Ok(()));
-                        let _ = app.emit("rust-glass://ready", serde_json::json!({ "id": id }));
+                        if matches!(phase, Phase::Starting(_)) {
+                            phase.complete_startup(Ok(()));
+                            let _ = app.emit("rust-glass://ready", serde_json::json!({ "id": id }));
+                        }
                     }
                     ChildEvent::Event { name, data } => {
                         let _ = app.emit(
@@ -136,68 +165,82 @@ impl<R: Runtime> GlassState<R> {
                         );
                     }
                     ChildEvent::Error { message } => {
-                        complete_startup(&mut ready_tx, Err(Error::Host(message.clone())));
+                        phase.complete_startup(Err(Error::Host(message.clone())));
                         let _ = app.emit(
                             "rust-glass://error",
                             serde_json::json!({ "id": id, "message": message }),
                         );
                     }
                     ChildEvent::Exited { clean } => {
-                        complete_startup(&mut ready_tx, Err(Error::HostExitedBeforeReady));
+                        phase.complete_startup(Err(Error::HostExitedBeforeReady));
                         let _ = app.emit(
                             "rust-glass://closed",
                             serde_json::json!({ "id": id, "clean": clean }),
                         );
-                        if let Ok(mut w) = windows.lock() {
-                            w.remove(&id);
+                        match windows.lock() {
+                            Ok(mut w) => {
+                                w.remove(&id);
+                            }
+                            Err(_) => log::error!(
+                                "window registry lock poisoned; '{id}' may stay registered"
+                            ),
                         }
+                        phase = Phase::Exited;
                     }
                 }
             }
 
             // If every producer disappeared without an Exited event, still
             // resolve startup instead of leaving open() stuck until timeout.
-            complete_startup(&mut ready_tx, Err(Error::HostDiedDuringStartup));
+            phase.complete_startup(Err(Error::HostDiedDuringStartup));
         });
     }
 
     pub(crate) fn send(&self, id: &str, msg: &HostInput) -> Result<()> {
-        let entry = self
+        let child = self
             .windows
             .lock()
             .map_err(|_| Error::StatePoisoned)?
             .get(id)
             .cloned()
             .ok_or_else(|| Error::WindowNotFound { id: id.into() })?;
-        let mut child = entry.child.lock().map_err(|_| Error::StatePoisoned)?;
+        let mut child = child.lock().map_err(|_| Error::StatePoisoned)?;
         child.send(msg)
     }
 
     pub(crate) fn remove(&self, id: &str) {
-        if let Ok(mut windows) = self.windows.lock() {
-            windows.remove(id);
+        match self.windows.lock() {
+            Ok(mut windows) => {
+                windows.remove(id);
+            }
+            Err(_) => log::error!("window registry lock poisoned; '{id}' may stay registered"),
         }
     }
 
-    pub(crate) fn list(&self) -> Vec<String> {
+    pub(crate) fn list(&self) -> Result<Vec<String>> {
         let mut ids = self
             .windows
             .lock()
-            .map(|w| w.keys().cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
+            .map_err(|_| Error::StatePoisoned)?
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
         ids.sort();
-        ids
+        Ok(ids)
     }
 
     pub(crate) fn kill_all(&self) {
-        let entries = self
-            .windows
-            .lock()
-            .map(|mut windows| windows.drain().map(|(_, entry)| entry).collect::<Vec<_>>())
-            .unwrap_or_default();
-        for entry in entries {
-            if let Ok(mut child) = entry.child.lock() {
-                child.kill();
+        let children = match self.windows.lock() {
+            Ok(mut windows) => windows.drain().map(|(_, child)| child).collect::<Vec<_>>(),
+            Err(_) => {
+                log::error!("window registry lock poisoned; cannot kill remaining hosts");
+                return;
+            }
+        };
+        for child in children {
+            match child.lock() {
+                Ok(mut child) => child.kill(),
+                Err(_) => log::error!("host child lock poisoned; process may outlive the app"),
             }
         }
     }

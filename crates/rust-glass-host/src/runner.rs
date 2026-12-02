@@ -67,6 +67,24 @@ pub(crate) fn run_inner(host: Host, headless: bool) -> i32 {
     }
 }
 
+/// Forwards one input to the adapter and wakes the window loop so the next
+/// frame processes it promptly. Returns false when the receiver is gone.
+fn send_and_wake(
+    send: &Sender<Input>,
+    wake_slot: &Arc<Mutex<Option<Waker>>>,
+    input: Input,
+) -> bool {
+    if send.send(input).is_err() {
+        return false;
+    }
+    if let Ok(slot) = wake_slot.lock()
+        && let Some(w) = &*slot
+    {
+        w.wake();
+    }
+    true
+}
+
 /// Reads stdin line by line, parses protocol messages, feeds the channel.
 /// Invalid lines are skipped with a log; EOF is reported once, then the thread ends.
 fn reader_thread(send: Sender<Input>, wake_slot: Arc<Mutex<Option<Waker>>>) {
@@ -85,24 +103,14 @@ fn reader_thread(send: Sender<Input>, wake_slot: Arc<Mutex<Option<Waker>>>) {
         }
         match parse_input(&line) {
             Ok(msg) => {
-                if send.send(Input::Msg(msg)).is_err() {
+                if !send_and_wake(&send, &wake_slot, Input::Msg(msg)) {
                     return;
-                }
-                if let Ok(slot) = wake_slot.lock()
-                    && let Some(w) = &*slot
-                {
-                    w.wake();
                 }
             }
             Err(e) => {
                 log::warn!("invalid protocol line: {e}");
-                if send.send(Input::Invalid(e.to_string())).is_err() {
+                if !send_and_wake(&send, &wake_slot, Input::Invalid(e.to_string())) {
                     return;
-                }
-                if let Ok(slot) = wake_slot.lock()
-                    && let Some(w) = &*slot
-                {
-                    w.wake();
                 }
             }
         }

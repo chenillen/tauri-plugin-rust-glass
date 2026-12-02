@@ -73,41 +73,38 @@ pub struct Glass<R: Runtime> {
 }
 
 impl<R: Runtime> Glass<R> {
+    fn state(&self) -> tauri::State<'_, state::GlassState<R>> {
+        self.app.state::<state::GlassState<R>>()
+    }
+
+    fn send(&self, id: &str, msg: rust_glass_ipc::HostInput) -> Result<()> {
+        self.state().send(id, &msg)
+    }
+
     /// Opens a glass window: spawns the host process and waits for the host's
     /// startup UI update path. Returns the window id used by the other methods.
     pub async fn open(&self, scene: &str, payload: serde_json::Value) -> Result<String> {
-        self.app
-            .state::<state::GlassState<R>>()
-            .open(&self.app, scene, payload)
-            .await
+        self.state().open(&self.app, scene, payload).await
     }
     /// Sends a message to the scene's `Scene::message`.
     pub fn post(&self, id: &str, data: serde_json::Value) -> Result<()> {
-        self.app
-            .state::<state::GlassState<R>>()
-            .send(id, &rust_glass_ipc::HostInput::message(data))
+        self.send(id, rust_glass_ipc::HostInput::message(data))
     }
     /// Writes a graceful close request. Process exit is reported through events.
     pub fn close(&self, id: &str) -> Result<()> {
-        self.app
-            .state::<state::GlassState<R>>()
-            .send(id, &rust_glass_ipc::HostInput::close())
+        self.send(id, rust_glass_ipc::HostInput::close())
     }
     /// Shows a hidden window.
     pub fn show(&self, id: &str) -> Result<()> {
-        self.app
-            .state::<state::GlassState<R>>()
-            .send(id, &rust_glass_ipc::HostInput::show())
+        self.send(id, rust_glass_ipc::HostInput::show())
     }
     /// Hides the window; the process keeps running.
     pub fn hide(&self, id: &str) -> Result<()> {
-        self.app
-            .state::<state::GlassState<R>>()
-            .send(id, &rust_glass_ipc::HostInput::hide())
+        self.send(id, rust_glass_ipc::HostInput::hide())
     }
     /// Ids of live glass windows.
-    pub fn list(&self) -> Vec<String> {
-        self.app.state::<state::GlassState<R>>().list()
+    pub fn list(&self) -> Result<Vec<String>> {
+        self.state().list()
     }
 }
 

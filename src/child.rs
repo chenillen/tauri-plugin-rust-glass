@@ -128,7 +128,14 @@ impl HostChild {
                         Ok(HostOutput::Error { message, .. }) => {
                             emit(&cb, ChildEvent::Error { message })
                         }
-                        Err(e) => log::warn!("ignoring invalid protocol output from host: {e}"),
+                        // Malformed or wrong-version output is a protocol
+                        // error, surfaced like a host-reported error.
+                        Err(e) => emit(
+                            &cb,
+                            ChildEvent::Error {
+                                message: format!("invalid protocol output from host: {e}"),
+                            },
+                        ),
                     }
                 }
 

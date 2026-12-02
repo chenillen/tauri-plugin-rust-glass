@@ -29,9 +29,19 @@ fn main() {
                     let _ = out.flush();
                     std::process::exit(1);
                 }
+                if scene == "garbage-before-ready" {
+                    // Valid JSON, valid shape, wrong protocol version.
+                    let _ = out.write_all(b"{\"v\":2,\"type\":\"ready\"}\n");
+                    let _ = out.flush();
+                    std::process::exit(1);
+                }
                 let l = rust_glass_ipc::to_line(&rust_glass_ipc::HostOutput::ready());
                 let _ = out.write_all(l.as_bytes());
                 let _ = out.flush();
+                if scene == "ready-then-garbage" {
+                    let _ = out.write_all(b"this is not protocol json\n");
+                    let _ = out.flush();
+                }
                 if scene == "ready-exit" {
                     std::process::exit(0);
                 }
