@@ -3,9 +3,9 @@
 # Usage:  bump `version` in [workspace.package] and guest-js/package.json to
 #         X.Y.Z, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 #
-# Auth: crates.io trusted publishing and npm trusted publishing (OIDC) — no
-# secrets stored in this repo. Both require one-time publisher configuration;
-# see README §Releasing.
+# Auth: crates.io trusted publishing (OIDC) and an npm granular access token
+# stored as the NPM_TOKEN secret. Both require one-time configuration; see
+# README §Releasing.
 
 name: Release
 
@@ -44,9 +44,6 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-
-      - name: Install npm with trusted-publishing support
-        run: npm install -g npm@11.5.1
 
       - name: Install system dependencies
         run: |
@@ -141,6 +138,8 @@ jobs:
           publish_crate tauri-plugin-rust-glass
 
       - name: Publish the npm guest API
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           cd guest-js
           if output=$(npm publish --provenance --access public 2>&1); then
