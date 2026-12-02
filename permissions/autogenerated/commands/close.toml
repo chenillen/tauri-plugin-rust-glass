@@ -1,3 +1,7 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
 [[permission]]
 identifier = "allow-close"
 description = "Enables the close command without any pre-configured scope."

@@ -12,7 +12,11 @@ pub const PROTOCOL_VERSION: u32 = 1;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostInput {
     /// Must be the first line on stdin. `payload` is passed to the scene factory.
-    Init { v: u32, scene: String, payload: serde_json::Value },
+    Init {
+        v: u32,
+        scene: String,
+        payload: serde_json::Value,
+    },
     /// Delivered to `Scene::message` before the next frame.
     Message { v: u32, data: serde_json::Value },
     /// Exit the event loop gracefully; destructors run, process exits 0.
@@ -26,23 +30,36 @@ pub enum HostInput {
 impl HostInput {
     /// First message, selecting the scene and passing its initial payload.
     pub fn init(scene: impl Into<String>, payload: serde_json::Value) -> Self {
-        Self::Init { v: PROTOCOL_VERSION, scene: scene.into(), payload }
+        Self::Init {
+            v: PROTOCOL_VERSION,
+            scene: scene.into(),
+            payload,
+        }
     }
     /// A user payload for `Scene::message`.
     pub fn message(data: serde_json::Value) -> Self {
-        Self::Message { v: PROTOCOL_VERSION, data }
+        Self::Message {
+            v: PROTOCOL_VERSION,
+            data,
+        }
     }
     /// Ask the host to exit gracefully.
     pub fn close() -> Self {
-        Self::Close { v: PROTOCOL_VERSION }
+        Self::Close {
+            v: PROTOCOL_VERSION,
+        }
     }
     /// Ask the host to show the window.
     pub fn show() -> Self {
-        Self::Show { v: PROTOCOL_VERSION }
+        Self::Show {
+            v: PROTOCOL_VERSION,
+        }
     }
     /// Ask the host to hide the window.
     pub fn hide() -> Self {
-        Self::Hide { v: PROTOCOL_VERSION }
+        Self::Hide {
+            v: PROTOCOL_VERSION,
+        }
     }
 }
 
@@ -53,7 +70,11 @@ pub enum HostOutput {
     /// The window is up and the first frame is being presented.
     Ready { v: u32 },
     /// A user event emitted by the scene.
-    Event { v: u32, name: String, data: serde_json::Value },
+    Event {
+        v: u32,
+        name: String,
+        data: serde_json::Value,
+    },
     /// A fatal or protocol error, or a panic in scene code.
     Error { v: u32, message: String },
 }
@@ -61,15 +82,24 @@ pub enum HostOutput {
 impl HostOutput {
     /// First frame presented.
     pub fn ready() -> Self {
-        Self::Ready { v: PROTOCOL_VERSION }
+        Self::Ready {
+            v: PROTOCOL_VERSION,
+        }
     }
     /// A named user event with JSON data.
     pub fn event(name: impl Into<String>, data: serde_json::Value) -> Self {
-        Self::Event { v: PROTOCOL_VERSION, name: name.into(), data }
+        Self::Event {
+            v: PROTOCOL_VERSION,
+            name: name.into(),
+            data,
+        }
     }
     /// An error description.
     pub fn error(message: impl Into<String>) -> Self {
-        Self::Error { v: PROTOCOL_VERSION, message: message.into() }
+        Self::Error {
+            v: PROTOCOL_VERSION,
+            message: message.into(),
+        }
     }
 }
 
@@ -100,7 +130,10 @@ mod tests {
         let msg = HostInput::init("settings", serde_json::json!({"volume": 0.5}));
         let line = to_line(&msg);
         assert!(line.ends_with('\n'));
-        assert!(!line[..line.len() - 1].contains('\n'), "one line per message");
+        assert!(
+            !line[..line.len() - 1].contains('\n'),
+            "one line per message"
+        );
         assert!(line.contains("\"v\":1"));
         assert!(line.contains("\"type\":\"init\""));
         assert_eq!(parse_input(&line).unwrap(), msg);

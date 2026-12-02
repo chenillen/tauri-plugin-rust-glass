@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rust-glass-ipc", "crates/rust-glass-host"]
+members = ["crates/rust-glass-ipc", "crates/rust-glass-host", "examples/demo/src-tauri"]
 
 [workspace.package]
 edition = "2024"
@@ -17,6 +17,7 @@ license.workspace = true
 repository.workspace = true
 description = "Use rust-glass Liquid Glass UI windows in Tauri 2 apps (macOS, Windows, Linux)"
 build = "build.rs"
+links = "tauri-plugin-rust-glass"
 
 [dependencies]
 rust-glass-ipc = { path = "crates/rust-glass-ipc", version = "0.1.0" }
@@ -25,3 +26,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
 tokio = { version = "1", features = ["sync", "time"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
