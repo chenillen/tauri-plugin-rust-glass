@@ -33,3 +33,9 @@ impl Builder {
         self
     }
 }
+
+/// Implementation details exposed for integration tests. Not public API.
+#[doc(hidden)]
+pub mod __test_only {
+    pub use crate::process::{ChildEvent, HostChild};
+}
