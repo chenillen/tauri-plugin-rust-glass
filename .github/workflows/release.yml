@@ -10,7 +10,7 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
   workflow_dispatch: # manual trigger for re-releases and pipeline testing
 
 permissions:
@@ -24,6 +24,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      # actions/checkout runs plain `git init` (sha1) then fetches into it, which
+      # a sha256 server rejects — set the default object format first so the
+      # freshly initialized repo matches.
+      - name: Configure git for sha256
+        run: git config --global init.defaultObjectFormat sha256
+
       - uses: actions/checkout@v4
         with:
           # sha256 repos can't be fetched by raw object id on GitHub — fetch the ref
