@@ -5,6 +5,13 @@
 mod adapter;
 mod runner;
 
+/// Re-exported so scenes implement the exact crate instance this library
+/// uses — no version-alignment needed. `use rust_glass_host::rust_glass;`
+pub use rust_glass;
+/// Re-exported for the same reason: the `Value` in `Init::payload`,
+/// `Scene::message` and `SceneTx::emit` is this crate's `serde_json`.
+pub use serde_json;
+
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 

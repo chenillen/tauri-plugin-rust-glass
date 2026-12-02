@@ -1,6 +1,6 @@
 # tauri-plugin-rust-glass
 
-Use [rust-glass](https://github.com/rsneddon314/rust-glass) Liquid Glass UI windows in
+Use [rust-glass](https://github.com/MasterKPG/rust-glass) Liquid Glass UI windows in
 Tauri 2 apps — GPU-rendered, native, frosted-glass interfaces on macOS, Windows, and Linux.
 
 ```
@@ -41,10 +41,12 @@ In your `src-tauri/Cargo.toml`:
 ```toml
 [dependencies]
 tauri-plugin-rust-glass = "0.1"
-rust-glass-host = "0.1"   # for the host binary target
-rust-glass = "0.4"        # scene authoring API
-serde_json = "1"
+rust-glass-host = "0.1"   # host binary target; re-exports rust-glass + serde_json
 ```
+
+You do **not** need separate `rust-glass` or `serde_json` entries: `rust-glass-host`
+re-exports both (`rust_glass_host::rust_glass`, `rust_glass_host::serde_json`), which also
+guarantees your scenes use the exact crate instances the host library expects.
 
 ### 2. Write your scenes — `src-tauri/src/bin/rust-glass-host.rs`
 
@@ -53,8 +55,8 @@ host integration: `message()` receives JSON from the Tauri app, `tx.emit()` send
 events back.
 
 ```rust
-use rust_glass::prelude::*;
-use rust_glass_host::{Host, Scene};
+use rust_glass_host::rust_glass::prelude::*;
+use rust_glass_host::{rust_glass, serde_json, Host, Scene};
 
 struct Settings {
     tx: rust_glass_host::SceneTx,
@@ -106,6 +108,7 @@ to wire. The plugin also finds `rust-glass-host-<target-triple>` (sidecar naming
 binaries on `PATH`.
 
 **Rules for scene authors:**
+
 - stdout is the protocol channel — never print to it. Use `log`/stderr for diagnostics.
 - One window per process: heavy scenes cost one process each, lightweight ones are cheap.
 - Custom window styling (always-on-top, no decorations, positioning) goes in
@@ -172,7 +175,7 @@ cp ../target/release/rust-glass-host "src-tauri/binaries/rust-glass-host-$TRIPLE
 ## API summary
 
 | JS (guest-js) | Rust (`app.glass()`) | Effect |
-|---|---|---|
+| --- | --- | --- |
 | `open(scene, payload?) → id` | `open(scene, payload).await → id` | spawn host, resolve after first frame |
 | `post(id, data)` | `post(id, data)` | JSON to `Scene::message` |
 | `close(id)` / `show(id)` / `hide(id)` | same | window lifecycle |
