@@ -57,10 +57,10 @@ events back.
 
 ```rust
 use tauri_plugin_rust_glass::host::rust_glass::prelude::*;
-use tauri_plugin_rust_glass::host::{rust_glass, serde_json, Host, Scene};
+use tauri_plugin_rust_glass::host::{rust_glass, serde_json, Host, Scene, SceneTx};
 
 struct Settings {
-    tx: rust_glass_host::SceneTx,
+    tx: SceneTx,
     volume: f32,
 }
 
@@ -220,4 +220,4 @@ matching rustc.
 
 ## License
 
-MIT OR Apache-2.0
+[MIT](LICENSE)

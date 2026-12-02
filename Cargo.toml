@@ -5,7 +5,7 @@ members = ["crates/rust-glass-ipc", "crates/rust-glass-host", "examples/demo/src
 [workspace.package]
 edition = "2024"
 rust-version = "1.90"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 repository = "https://github.com/chenillen/tauri-plugin-rust-glass"
 
 [package]
