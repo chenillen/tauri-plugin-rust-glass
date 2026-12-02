@@ -1,0 +1,4 @@
+fn main() {
+    let target = std::env::var("TARGET").expect("TARGET is set for build scripts");
+    println!("cargo:rustc-env=HOST_TARGET_TRIPLE={target}");
+}
