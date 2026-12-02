@@ -35,7 +35,6 @@ impl SceneTx {
         struct Stdout;
         impl Write for Stdout {
             fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                use std::io::Write as _;
                 let mut o = std::io::stdout().lock();
                 o.write_all(buf)?;
                 o.flush()?;
@@ -49,6 +48,7 @@ impl SceneTx {
     }
 
     /// Test constructor: returns the tx and the sink it writes into.
+    #[cfg(test)]
     pub(crate) fn for_test() -> (Self, Arc<Mutex<Vec<u8>>>) {
         struct Sink(Arc<Mutex<Vec<u8>>>);
         impl Write for Sink {
@@ -207,4 +207,93 @@ mod tests {
         let o = d.options();
         assert!(o.visible);
     }
+
+    // -- Task 3: adapter tests --
+
+    use std::sync::mpsc;
+    use rust_glass_ipc::HostInput;
+
+    #[derive(Default)]
+    struct Rec {
+        messages: Vec<serde_json::Value>,
+        updates: usize,
+    }
+
+    struct Recorder {
+        state: Arc<Mutex<Rec>>,
+    }
+    impl rust_glass::App for Recorder {
+        fn update(&mut self, _ctx: &mut rust_glass::Context, _info: &rust_glass::FrameInfo) {
+            self.state.lock().unwrap().updates += 1;
+        }
+    }
+    impl Scene for Recorder {
+        fn message(&mut self, _ctx: &mut rust_glass::Context, data: serde_json::Value) {
+            self.state.lock().unwrap().messages.push(data);
+        }
+    }
+
+    fn frame(adapter: &mut adapter::Adapter, ctx: &mut rust_glass::Context, t: f64) {
+        ctx.begin_frame(rust_glass::vec2(400.0, 300.0), 1.0, t, &[]);
+        rust_glass::App::update(adapter, ctx, &rust_glass::FrameInfo::default());
+        ctx.end_frame();
+    }
+
+    #[test]
+    fn adapter_delivers_messages_before_update() {
+        let (tx, _sink) = SceneTx::for_test();
+        let (send, recv) = mpsc::channel();
+        let state = Arc::new(Mutex::new(Rec::default()));
+        let recorder = Box::new(Recorder { state: state.clone() });
+        let wake_slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mut adapter = adapter::Adapter::new(recorder, recv, tx, wake_slot);
+
+        send.send(adapter::Input::Msg(HostInput::message(serde_json::json!({"n": 1})))).unwrap();
+        send.send(adapter::Input::Msg(HostInput::message(serde_json::json!({"n": 2})))).unwrap();
+
+        let mut ctx = rust_glass::Context::new();
+        frame(&mut adapter, &mut ctx, 0.0);
+
+        let state = state.lock().unwrap();
+        assert_eq!(state.messages.len(), 2);
+        assert_eq!(state.messages[0]["n"], 1);
+        assert_eq!(state.messages[1]["n"], 2);
+        assert_eq!(state.updates, 1);
+    }
+
+    #[test]
+    fn adapter_sends_ready_once() {
+        let (tx, sink) = SceneTx::for_test();
+        let (_send, recv) = mpsc::channel();
+        let recorder = Box::new(Recorder { state: Arc::new(Mutex::new(Rec::default())) });
+        let wake_slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mut adapter = adapter::Adapter::new(recorder, recv, tx, wake_slot);
+
+        let mut ctx = rust_glass::Context::new();
+        for f in 0..2 {
+            frame(&mut adapter, &mut ctx, f as f64 / 60.0);
+        }
+        let text = String::from_utf8(sink.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.matches("\"type\":\"ready\"").count(), 1, "{text}");
+    }
+
+    #[test]
+    fn adapter_close_pushes_host_command_and_sets_quit() {
+        let (tx, _sink) = SceneTx::for_test();
+        let (send, recv) = mpsc::channel();
+        let recorder = Box::new(Recorder { state: Arc::new(Mutex::new(Rec::default())) });
+        let wake_slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mut adapter = adapter::Adapter::new(recorder, recv, tx, wake_slot);
+
+        send.send(adapter::Input::Msg(HostInput::close())).unwrap();
+        let mut ctx = rust_glass::Context::new();
+        frame(&mut adapter, &mut ctx, 0.0);
+
+        assert!(adapter.quit_requested());
+        assert!(
+            ctx.host_commands.iter().any(|c| matches!(c, rust_glass::context::HostCommand::Close)),
+            "expected HostCommand::Close"
+        );
+    }
+
 }
