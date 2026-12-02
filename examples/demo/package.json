@@ -1,12 +1,14 @@
 {
   "name": "rust-glass-demo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:host": "node scripts/prepare-sidecar.mjs dev",
+    "sidecar": "node scripts/prepare-sidecar.mjs release"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.0",

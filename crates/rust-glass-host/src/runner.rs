@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rust_glass::Waker;
-use rust_glass_ipc::{HostInput, PROTOCOL_VERSION, parse_input};
+use rust_glass_ipc::{HostInput, parse_input};
 
 use crate::adapter::{Adapter, Input};
 use crate::{Host, Init, SceneTx};
@@ -27,15 +27,10 @@ pub(crate) fn run_inner(host: Host, headless: bool) -> i32 {
 
     // Synchronous init handshake: the first stdin line must be init.
     let init = match recv.recv_timeout(INIT_TIMEOUT) {
-        Ok(Input::Msg(HostInput::Init { v, scene, payload })) => {
-            if v != PROTOCOL_VERSION {
-                tx.error(&format!(
-                    "protocol version mismatch: host speaks v{}, init says v{v}",
-                    PROTOCOL_VERSION
-                ));
-                return 2;
-            }
-            (scene, payload)
+        Ok(Input::Msg(HostInput::Init { scene, payload, .. })) => (scene, payload),
+        Ok(Input::Invalid(error)) => {
+            tx.error(&format!("invalid init message: {error}"));
+            return 2;
         }
         Ok(_) => {
             tx.error("first stdin line must be an init message");
@@ -52,7 +47,10 @@ pub(crate) fn run_inner(host: Host, headless: bool) -> i32 {
         tx.error(&format!("unknown scene '{scene_name}'"));
         return 2;
     };
-    let scene = factory(Init { payload, tx: tx.clone() });
+    let scene = factory(Init {
+        payload,
+        tx: tx.clone(),
+    });
     let options = scene.options();
     let adapter = Adapter::new(scene, recv, tx.clone(), wake_slot);
 
@@ -67,6 +65,24 @@ pub(crate) fn run_inner(host: Host, headless: bool) -> i32 {
             }
         }
     }
+}
+
+/// Forwards one input to the adapter and wakes the window loop so the next
+/// frame processes it promptly. Returns false when the receiver is gone.
+fn send_and_wake(
+    send: &Sender<Input>,
+    wake_slot: &Arc<Mutex<Option<Waker>>>,
+    input: Input,
+) -> bool {
+    if send.send(input).is_err() {
+        return false;
+    }
+    if let Ok(slot) = wake_slot.lock()
+        && let Some(w) = &*slot
+    {
+        w.wake();
+    }
+    true
 }
 
 /// Reads stdin line by line, parses protocol messages, feeds the channel.
@@ -87,17 +103,15 @@ fn reader_thread(send: Sender<Input>, wake_slot: Arc<Mutex<Option<Waker>>>) {
         }
         match parse_input(&line) {
             Ok(msg) => {
-                if send.send(Input::Msg(msg)).is_err() {
+                if !send_and_wake(&send, &wake_slot, Input::Msg(msg)) {
                     return;
-                }
-                if let Ok(slot) = wake_slot.lock() {
-                    if let Some(w) = &*slot {
-                        w.wake();
-                    }
                 }
             }
             Err(e) => {
-                log::warn!("ignoring invalid protocol line: {e}");
+                log::warn!("invalid protocol line: {e}");
+                if !send_and_wake(&send, &wake_slot, Input::Invalid(e.to_string())) {
+                    return;
+                }
             }
         }
     }

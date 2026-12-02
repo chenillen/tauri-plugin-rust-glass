@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout runs plain `git init` (sha1) then fetches into it, which
+      # a sha256 server rejects — set the default object format first so the
+      # freshly initialized repo matches.
+      - name: Configure git for sha256
+        run: git config --global init.defaultObjectFormat sha256
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Prepare the demo sidecar required by Tauri's build script
+        run: cd examples/demo && node scripts/prepare-sidecar.mjs dev
+
+      - name: Lint all targets
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # rust-glass-host's integration tests need a GPU adapter (even in headless
+      # mode); CI gates on everything GPU-free and compiles the host separately.
+      - name: Test GPU-free crates
+        run: cargo test -p rust-glass-ipc -p tauri-plugin-rust-glass
+
+      - name: Check the full workspace
+        run: cargo check --workspace
+
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure git for sha256
+        run: git config --global init.defaultObjectFormat sha256
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the plugin guest API
+        run: |
+          cd guest-js
+          npm ci
+          npm run build
+
+      - name: Build the demo frontend
+        run: |
+          cd examples/demo
+          npm ci
+          npm run build

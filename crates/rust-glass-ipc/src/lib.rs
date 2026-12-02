@@ -7,6 +7,38 @@ use serde::{Deserialize, Serialize};
 /// The only protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Why a protocol line could not be accepted.
+#[derive(Debug)]
+pub enum ProtocolError {
+    /// The line is not valid JSON for the expected message type.
+    InvalidJson(serde_json::Error),
+    /// The message is valid JSON but belongs to another protocol version.
+    UnsupportedVersion { expected: u32, found: u32 },
+}
+
+impl std::fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidJson(e) => write!(f, "invalid protocol JSON: {e}"),
+            Self::UnsupportedVersion { expected, found } => {
+                write!(
+                    f,
+                    "unsupported protocol version {found}; expected {expected}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for ProtocolError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidJson(e) => Some(e),
+            Self::UnsupportedVersion { .. } => None,
+        }
+    }
+}
+
 /// Messages the Tauri app sends to a host process, on its stdin.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -61,13 +93,24 @@ impl HostInput {
             v: PROTOCOL_VERSION,
         }
     }
+
+    /// The protocol version carried by this message.
+    pub fn version(&self) -> u32 {
+        match self {
+            Self::Init { v, .. }
+            | Self::Message { v, .. }
+            | Self::Close { v }
+            | Self::Show { v }
+            | Self::Hide { v } => *v,
+        }
+    }
 }
 
 /// Messages a host process sends to the Tauri app, on its stdout.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostOutput {
-    /// The window is up and the first frame is being presented.
+    /// The host completed its first UI update/startup frame path.
     Ready { v: u32 },
     /// A user event emitted by the scene.
     Event {
@@ -80,7 +123,7 @@ pub enum HostOutput {
 }
 
 impl HostOutput {
-    /// First frame presented.
+    /// The host completed its startup UI update path.
     pub fn ready() -> Self {
         Self::Ready {
             v: PROTOCOL_VERSION,
@@ -101,6 +144,13 @@ impl HostOutput {
             message: message.into(),
         }
     }
+
+    /// The protocol version carried by this message.
+    pub fn version(&self) -> u32 {
+        match self {
+            Self::Ready { v } | Self::Event { v, .. } | Self::Error { v, .. } => *v,
+        }
+    }
 }
 
 /// Serializes `msg` as one JSON line (json + `\n`). serde_json escapes control
@@ -111,14 +161,31 @@ pub fn to_line<T: Serialize>(msg: &T) -> String {
     s
 }
 
-/// Parses one line as a message for the host.
-pub fn parse_input(line: &str) -> Result<HostInput, serde_json::Error> {
-    serde_json::from_str(line.trim_end())
+fn check_version(found: u32) -> Result<(), ProtocolError> {
+    if found == PROTOCOL_VERSION {
+        Ok(())
+    } else {
+        Err(ProtocolError::UnsupportedVersion {
+            expected: PROTOCOL_VERSION,
+            found,
+        })
+    }
 }
 
-/// Parses one line as a message from the host.
-pub fn parse_output(line: &str) -> Result<HostOutput, serde_json::Error> {
-    serde_json::from_str(line.trim_end())
+/// Parses and validates one line as a message for the host.
+pub fn parse_input(line: &str) -> Result<HostInput, ProtocolError> {
+    let msg: HostInput =
+        serde_json::from_str(line.trim_end()).map_err(ProtocolError::InvalidJson)?;
+    check_version(msg.version())?;
+    Ok(msg)
+}
+
+/// Parses and validates one line as a message from the host.
+pub fn parse_output(line: &str) -> Result<HostOutput, ProtocolError> {
+    let msg: HostOutput =
+        serde_json::from_str(line.trim_end()).map_err(ProtocolError::InvalidJson)?;
+    check_version(msg.version())?;
+    Ok(msg)
 }
 
 #[cfg(test)]
@@ -178,5 +245,17 @@ mod tests {
             HostOutput::Event { name, .. } => assert_eq!(name, "save"),
             other => panic!("wrong parse: {other:?}"),
         }
+    }
+
+    #[test]
+    fn input_rejects_wrong_version() {
+        let line = r#"{"v":2,"type":"close"}"#;
+        assert!(parse_input(line).is_err());
+    }
+
+    #[test]
+    fn output_rejects_wrong_version() {
+        let line = r#"{"v":2,"type":"ready"}"#;
+        assert!(parse_output(line).is_err());
     }
 }

@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "rust-glass-demo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.example.rustglassdemo",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "npm run build:host && npm run dev",
+    "beforeBuildCommand": "npm run build && npm run sidecar"
   },
   "app": {
     "windows": [
@@ -24,6 +24,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": []
+    "icon": [],
+    "externalBin": [
+      "binaries/rust-glass-host"
+    ]
   }
 }

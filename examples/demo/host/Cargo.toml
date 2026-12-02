@@ -1,0 +1,15 @@
+[package]
+name = "rust-glass-demo-host"
+version.workspace = true
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rust-glass-host"
+path = "src/main.rs"
+
+[dependencies]
+rust-glass-host = { path = "../../../crates/rust-glass-host" }
+log = "0.4"

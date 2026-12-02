@@ -1,8 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/rust-glass-ipc", "crates/rust-glass-host", "examples/demo/src-tauri"]
+members = [
+    "crates/rust-glass-ipc",
+    "crates/rust-glass-host",
+    "examples/demo/src-tauri",
+    "examples/demo/host",
+]
 
 [workspace.package]
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT"
@@ -10,7 +16,7 @@ repository = "https://github.com/chenillen/tauri-plugin-rust-glass"
 
 [package]
 name = "tauri-plugin-rust-glass"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -23,13 +29,16 @@ build = "build.rs"
 links = "tauri-plugin-rust-glass"
 
 [dependencies]
-rust-glass-ipc = { path = "crates/rust-glass-ipc", version = "0.1.0" }
-rust-glass-host = { path = "crates/rust-glass-host", version = "0.1.0" }
+rust-glass-ipc = { path = "crates/rust-glass-ipc", version = "0.1.1" }
 tauri = { version = "2", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
 tokio = { version = "1", features = ["sync", "time"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tauri = { version = "2", default-features = false, features = ["test"] }
 
 [build-dependencies]
 tauri-plugin = { version = "2", features = ["build"] }

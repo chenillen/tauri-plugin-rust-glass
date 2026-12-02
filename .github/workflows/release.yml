@@ -1,10 +1,11 @@
-# Publishes all three crates to crates.io when a version tag is pushed.
+# Publishes all three crates and the npm guest API when a version tag is pushed.
 #
-# Usage:  bump `version` in all three crate manifests to X.Y.Z, commit,
-#         then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+# Usage:  bump `version` in [workspace.package] and guest-js/package.json to
+#         X.Y.Z, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 #
-# Auth: crates.io trusted publishing (OIDC) — no secrets stored in this repo.
-# Requires a one-time per-crate configuration on crates.io, see README §Releasing.
+# Auth: crates.io trusted publishing and npm trusted publishing (OIDC) — no
+# secrets stored in this repo. Both require one-time publisher configuration;
+# see README §Releasing.
 
 name: Release
 
@@ -38,23 +39,57 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Install npm with trusted-publishing support
+        run: npm install -g npm@11.5.1
+
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev
 
-      - name: Verify tag matches all crate versions
+      - name: Verify tag matches all package versions
         if: github.event_name == 'push' # only meaningful for tag pushes, not manual dispatch
+        env:
+          TAG_VERSION: ${{ github.ref_name }}
         run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          for manifest in Cargo.toml crates/rust-glass-ipc/Cargo.toml crates/rust-glass-host/Cargo.toml; do
-            v=$(python3 -c "import tomllib; print(tomllib.load(open('$manifest','rb'))['package']['version'])")
-            if [ "$v" != "$TAG_VERSION" ]; then
-              echo "::error::tag is v$TAG_VERSION but $manifest is at version $v — bump all three crates together"
-              exit 1
-            fi
-          done
-          echo "tag v$TAG_VERSION matches all three crate versions"
+          python3 - <<'PY'
+          import json
+          import os
+          import tomllib
+
+          tag = os.environ['TAG_VERSION'].removeprefix('v')
+          root = tomllib.load(open('Cargo.toml', 'rb'))
+          workspace_version = root['workspace']['package']['version']
+
+          manifests = [
+              'Cargo.toml',
+              'crates/rust-glass-ipc/Cargo.toml',
+              'crates/rust-glass-host/Cargo.toml',
+          ]
+          versions = {}
+          for manifest in manifests:
+              package = tomllib.load(open(manifest, 'rb'))['package']
+              raw = package.get('version')
+              if isinstance(raw, dict) and raw.get('workspace') is True:
+                  version = workspace_version
+              else:
+                  version = raw
+              versions[manifest] = version
+
+          versions['guest-js/package.json'] = json.load(open('guest-js/package.json'))['version']
+          bad = {path: version for path, version in versions.items() if version != tag}
+          if bad:
+              for path, version in bad.items():
+                  print(f'::error::tag is v{tag} but {path} is at version {version}')
+              raise SystemExit(1)
+          print(f'tag v{tag} matches all Rust crate and npm package versions')
+          PY
 
       - name: Check publishable crates compile
         run: cargo check -p rust-glass-ipc -p rust-glass-host -p tauri-plugin-rust-glass
@@ -63,6 +98,12 @@ jobs:
       # mode); they run on dev machines. CI gates on everything GPU-free.
       - name: Test GPU-free crates
         run: cargo test -p rust-glass-ipc -p tauri-plugin-rust-glass
+
+      - name: Build the npm guest API
+        run: |
+          cd guest-js
+          npm ci
+          npm run build
 
       - name: Authenticate with crates.io
         uses: rust-lang/crates-io-auth-action@v1
@@ -84,7 +125,7 @@ jobs:
                 echo "$crate is already published at this version — skipping"
                 return 0
               fi
-              if echo "$output" | grep -q "no matching package"; then
+              if echo "$output" | grep -q "no matching package\|failed to select a version\|candidate versions found"; then
                 echo "dependency index not propagated yet (attempt $attempt), waiting 30s..."
                 sleep 30
                 continue
@@ -98,3 +139,17 @@ jobs:
           publish_crate rust-glass-ipc
           publish_crate rust-glass-host
           publish_crate tauri-plugin-rust-glass
+
+      - name: Publish the npm guest API
+        run: |
+          cd guest-js
+          if output=$(npm publish --provenance --access public 2>&1); then
+            echo "$output"
+          elif echo "$output" | grep -qi "cannot publish over\|EPUBLISHCONFLICT"; then
+            echo "$output"
+            echo "npm package is already published at this version — skipping"
+          else
+            echo "$output"
+            echo "::error::npm publish failed"
+            exit 1
+          fi

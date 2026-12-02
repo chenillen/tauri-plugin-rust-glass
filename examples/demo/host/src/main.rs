@@ -2,8 +2,8 @@
 //! rust-glass API. Compiled next to the demo app in dev, bundled as a
 //! sidecar in release builds.
 
-use tauri_plugin_rust_glass::host::rust_glass::prelude::*;
-use tauri_plugin_rust_glass::host::{rust_glass, serde_json, Host, Init, Scene, SceneTx};
+use rust_glass_host::rust_glass::prelude::*;
+use rust_glass_host::{Host, Init, Scene, SceneTx, rust_glass, serde_json};
 
 // ---------- settings scene ----------
 
@@ -31,16 +31,24 @@ impl Settings {
 impl App for Settings {
     fn update(&mut self, ctx: &mut Context, _info: &FrameInfo) {
         let screen = ctx.screen;
-        ctx.background().gradient(screen.expand(64.0), 0.0, Color::INDIGO, Color::ORANGE, vec2(0.5, 0.5));
+        ctx.background().gradient(
+            screen.expand(64.0),
+            0.0,
+            Color::INDIGO,
+            Color::ORANGE,
+            vec2(0.5, 0.5),
+        );
 
         let panel = Rect::from_center_size(screen.center(), vec2(380.0, 320.0));
         Panel::new("main", panel).padding(22.0).show(ctx, |ui| {
             ui.heading("Glass settings");
             if ui.slider(&mut self.volume, 0.0..=1.0).changed() {
-                self.tx.emit("changed", serde_json::json!({ "volume": self.volume }));
+                self.tx
+                    .emit("changed", serde_json::json!({ "volume": self.volume }));
             }
             if ui.toggle(&mut self.wifi, "Wi-Fi").changed() {
-                self.tx.emit("changed", serde_json::json!({ "wifi": self.wifi }));
+                self.tx
+                    .emit("changed", serde_json::json!({ "wifi": self.wifi }));
             }
             ui.segmented(&mut self.range, &["Day", "Week", "Month"]);
             ui.text_edit(&mut self.name, "Name");
@@ -61,7 +69,11 @@ impl App for Settings {
 
 impl Scene for Settings {
     fn options(&self) -> Options {
-        Options { title: "Glass settings".into(), size: (480.0, 420.0), ..Default::default() }
+        Options {
+            title: "Glass settings".into(),
+            size: (480.0, 420.0),
+            ..Default::default()
+        }
     }
 
     fn message(&mut self, _ctx: &mut Context, data: serde_json::Value) {
@@ -92,14 +104,21 @@ impl App for Overlay {
     fn update(&mut self, ctx: &mut Context, _info: &FrameInfo) {
         let screen = ctx.screen;
         // Wallpaper-ish backdrop so the glass has something to bend.
-        ctx.background().gradient(screen.expand(64.0), 0.0, Color::TEAL, Color::PURPLE, vec2(0.5, 0.5));
+        ctx.background().gradient(
+            screen.expand(64.0),
+            0.0,
+            Color::TEAL,
+            Color::PURPLE,
+            vec2(0.5, 0.5),
+        );
 
         let panel = Rect::from_center_size(screen.center(), vec2(220.0, 140.0));
         Panel::new("main", panel).padding(18.0).show(ctx, |ui| {
             ui.heading("Overlay");
             if ui.prominent_button("Ping").clicked() {
                 self.clicks += 1;
-                self.tx.emit("ping", serde_json::json!({ "count": self.clicks }));
+                self.tx
+                    .emit("ping", serde_json::json!({ "count": self.clicks }));
             }
         });
     }
@@ -114,13 +133,20 @@ impl App for Overlay {
 
 impl Scene for Overlay {
     fn options(&self) -> Options {
-        Options { title: "Glass overlay".into(), size: (260.0, 180.0), ..Default::default() }
+        Options {
+            title: "Glass overlay".into(),
+            size: (260.0, 180.0),
+            ..Default::default()
+        }
     }
 }
 
 fn main() {
     Host::new()
-        .scene("settings", |init| Settings::new(init))
-        .scene("overlay", |init| Overlay { tx: init.tx, clicks: 0 })
+        .scene("settings", Settings::new)
+        .scene("overlay", |init| Overlay {
+            tx: init.tx,
+            clicks: 0,
+        })
         .run();
 }

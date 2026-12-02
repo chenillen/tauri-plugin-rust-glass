@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use rust_glass_ipc::{parse_output, to_line, HostInput, HostOutput};
+use rust_glass_ipc::{HostInput, HostOutput, parse_output, to_line};
 
 struct Host2 {
     child: Child,
@@ -37,7 +37,11 @@ fn spawn_host() -> Host2 {
             }
         }
     });
-    Host2 { child, stdin: Some(stdin), lines }
+    Host2 {
+        child,
+        stdin: Some(stdin),
+        lines,
+    }
 }
 
 impl Host2 {
@@ -47,8 +51,17 @@ impl Host2 {
         stdin.flush().unwrap();
     }
 
+    fn send_raw(&mut self, line: &str) {
+        let stdin = self.stdin.as_mut().expect("stdin already closed");
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    }
+
     fn next_line(&self, timeout: Duration) -> String {
-        self.lines.recv_timeout(timeout).expect("timed out waiting for host output")
+        self.lines
+            .recv_timeout(timeout)
+            .expect("timed out waiting for host output")
     }
 
     fn next_output(&self, timeout: Duration) -> HostOutput {
@@ -68,9 +81,12 @@ impl Drop for Host2 {
 fn handshake_message_echo_close() {
     let mut host = spawn_host();
 
-    host.send(&HostInput::init("echo", serde_json::json!({"hello": "world"})));
+    host.send(&HostInput::init(
+        "echo",
+        serde_json::json!({"hello": "world"}),
+    ));
 
-    // ready arrives after the first frame.
+    // ready arrives after the first update.
     match host.next_output(Duration::from_secs(10)) {
         HostOutput::Ready { v } => assert_eq!(v, 1),
         other => panic!("expected ready, got {other:?}"),
@@ -112,5 +128,23 @@ fn stdin_eof_exits_the_host() {
     host.next_output(Duration::from_secs(10)); // ready
     host.stdin.take(); // simulate parent death: stdin closes
     let status = host.child.wait().expect("wait");
-    assert!(status.success(), "expected clean exit after EOF, got {status}");
+    assert!(
+        status.success(),
+        "expected clean exit after EOF, got {status}"
+    );
+}
+
+#[test]
+fn wrong_version_message_reports_protocol_error() {
+    let mut host = spawn_host();
+    host.send(&HostInput::init("echo", serde_json::Value::Null));
+    let _ = host.next_output(Duration::from_secs(10));
+
+    host.send_raw(r#"{"v":2,"type":"message","data":{"x":1}}"#);
+    let line = host.next_line(Duration::from_secs(5));
+    assert!(line.contains("\"type\":\"error\""), "{line}");
+    assert!(line.contains("version"), "{line}");
+
+    host.send(&HostInput::close());
+    assert!(host.child.wait().expect("wait").success());
 }
